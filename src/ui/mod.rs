@@ -6,6 +6,7 @@
 
 pub const PAGE: &str = include_str!("page.html");
 pub const EDITOR_JS: &str = include_str!("editor.js");
+pub const COPY_JS: &str = include_str!("copy.js");
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -80,6 +81,7 @@ fn route(
     match (method, path) {
         (Method::Get, "/") => return send(200, "text/html; charset=utf-8", PAGE.to_string()),
         (Method::Get, "/editor.js") => return send(200, "text/javascript; charset=utf-8", EDITOR_JS.to_string()),
+        (Method::Get, "/copy.js") => return send(200, "text/javascript; charset=utf-8", COPY_JS.to_string()),
         (Method::Get, "/api/state") => {
             let content = file
                 .as_deref()
@@ -186,6 +188,8 @@ mod tests {
         assert_eq!(state["theme"], "moyu");
         assert_eq!(state["defaultTheme"], themes::DEFAULT_THEME);
         assert_eq!(state["themes"].as_array().unwrap().len(), 6);
+        let copy_js = ureq::get(&format!("{url}/copy.js")).call().unwrap().into_string().unwrap();
+        assert!(copy_js.contains("md2htmlCopyArticle"));
 
         // render：服务端渲染
         let res = ureq::post(&format!("{url}/api/render"))

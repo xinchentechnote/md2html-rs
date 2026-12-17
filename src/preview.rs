@@ -22,32 +22,18 @@ body{margin:0;background:#EDEDED;padding:36px 16px;font-family:-apple-system,'Pi
 <body>
 <div class="wrap" id="article">"##;
 
-const TAIL: &str = r##"</div>
+const TAIL_START: &str = r##"</div>
 <div class="fab">
 <button id="copy" type="button">复制到公众号</button>
 <span>点击后到公众号编辑器 ⌘V 粘贴</span>
 </div>
-<script>
+<script>"##;
+
+const TAIL_END: &str = r##"
+var article = document.getElementById('article')
+window.md2htmlPrepareMath(article)
 document.getElementById('copy').addEventListener('click', function () {
-  // 克隆正文并剥离头卡（标题走后台标题栏）；页脚默认不渲染，开启时视为内容一并复制
-  var article = document.getElementById('article')
-  var clone = article.cloneNode(true)
-  clone.querySelectorAll('[data-md2html-block="header"]').forEach(function (n) { n.remove() })
-  var holder = document.createElement('div')
-  holder.style.cssText = 'position:fixed;left:-9999px;top:0'
-  holder.appendChild(clone)
-  document.body.appendChild(holder)
-  var range = document.createRange()
-  range.selectNodeContents(clone)
-  var sel = window.getSelection()
-  sel.removeAllRanges()
-  sel.addRange(range)
-  document.execCommand('copy')
-  sel.removeAllRanges()
-  holder.remove()
-  this.textContent = '已复制 ✓'
-  var btn = this
-  setTimeout(function () { btn.textContent = '复制到公众号' }, 2000)
+  window.md2htmlCopyArticle(article, this)
 })
 </script>
 </body>
@@ -59,7 +45,7 @@ pub fn preview_page(article_html: &str, theme_name: &str) -> String {
     } else {
         format!("md2html 预览 · {theme_name}")
     };
-    format!("{HEAD}{title}{MIDDLE}{}{TAIL}", article_html)
+    format!("{HEAD}{title}{MIDDLE}{article_html}{TAIL_START}{}{TAIL_END}", crate::ui::COPY_JS)
 }
 
 #[cfg(test)]
@@ -72,5 +58,7 @@ mod tests {
         assert!(page.contains("<title>md2html 预览 · 深海蓝</title>"));
         assert!(page.contains(r#"<div class="wrap" id="article"><p>hi</p></div>"#));
         assert!(page.contains("复制到公众号"));
+        assert!(page.contains("window.md2htmlCopyArticle(article, this)"));
+        assert!(page.contains("window.md2htmlPrepareMath = prepareMath"));
     }
 }

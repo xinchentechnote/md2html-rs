@@ -90,6 +90,7 @@
         if (data.error) throw new Error(data.error)
         $('preview').innerHTML = data.html
         $('error').style.display = 'none'
+        window.md2htmlPrepareMath($('preview'))
         hydrateMermaid(seq)
       })
       .catch(function (err) {
@@ -174,24 +175,7 @@
   }
 
   function copyArticle() {
-    // 与预览页/publish 一致：剥离头卡（标题走公众号后台标题栏）；页脚开启时视为内容一并复制
-    var clone = $('preview').cloneNode(true)
-    clone.querySelectorAll('[data-md2html-block="header"]').forEach(function (n) { n.remove() })
-    var holder = document.createElement('div')
-    holder.style.cssText = 'position:fixed;left:-9999px;top:0'
-    holder.appendChild(clone)
-    document.body.appendChild(holder)
-    var range = document.createRange()
-    range.selectNodeContents(clone)
-    var sel = window.getSelection()
-    sel.removeAllRanges()
-    sel.addRange(range)
-    document.execCommand('copy')
-    sel.removeAllRanges()
-    holder.remove()
-    var btn = $('copy')
-    btn.textContent = '已复制 ✓'
-    setTimeout(function () { btn.textContent = '复制到公众号' }, 2000)
+    window.md2htmlCopyArticle($('preview'), $('copy'))
   }
 
   function updateCount() {

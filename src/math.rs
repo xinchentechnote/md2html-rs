@@ -225,7 +225,7 @@ pub fn render_math(latex: &str, display: bool) -> Option<String> {
         .build()
         .expect("katex Opts 是静态完整的，build 不会失败");
     let raw = katex::render_with_opts(latex, &opts).ok()?;
-    Some(inline_styles(&raw))
+    Some(inline_styles(&raw).replacen("<span", "<span data-md2html-math=\"1\"", 1))
 }
 
 const SERIF: &str = "'Times New Roman',Georgia,'Songti SC',serif";
@@ -947,6 +947,7 @@ mod tests {
     #[test]
     fn render_inline_mathnormal_italic() {
         let html = render_math("Q_{net}", false).expect("应渲染成功");
+        assert!(html.starts_with("<span data-md2html-math=\"1\""));
         assert!(
             html.contains("font-style:italic"),
             "数学变量应有衬线斜体: {html}"
