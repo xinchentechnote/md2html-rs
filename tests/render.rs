@@ -198,6 +198,34 @@ fn mermaid_block_gets_marker_and_fallback_card() {
 }
 
 #[test]
+fn flowchart_td_uses_mermaid_pipeline() {
+    let diagram = r#"flowchart TD
+    A["金融考试计算题"] --> B["金融理论与公式"]
+    B --> C["静态业务数据演算"]
+    C --> D["动态交易事件与状态变化"]
+    D --> E["可复用风控因子 Factor"]
+    E --> F["风控指标 Indicator"]
+    F --> G["风控条件 Condition"]
+    G --> H["风控规则 Rule"]
+    H --> I["事前拦截 / 事中监控 / 事后分析"]"#;
+    let result = render(&format!("```mermaid\n{diagram}\n```"), "moyu", None, Some(false));
+    let marker = result.html.split("data-md2html-mermaid=\"").nth(1).unwrap().split('"').next().unwrap();
+    use base64::Engine as _;
+    let source = base64::engine::general_purpose::STANDARD.decode(marker).unwrap();
+    assert_eq!(String::from_utf8(source).unwrap(), diagram);
+}
+
+#[test]
+fn pie_show_data_uses_mermaid_pipeline() {
+    let diagram = "pie showData\n    title 歆晨资产管理公司初始管理规模（万元）\n    \"股票策略\" : 10000\n    \"固定收益\" : 20000\n    \"量化策略\" : 5000\n    \"衍生品策略\" : 5000\n    \"多资产策略\" : 10000";
+    let result = render(&format!("```mermaid\n{diagram}\n```"), "moyu", None, Some(false));
+    let marker = result.html.split("data-md2html-mermaid=\"").nth(1).unwrap().split('"').next().unwrap();
+    use base64::Engine as _;
+    let source = base64::engine::general_purpose::STANDARD.decode(marker).unwrap();
+    assert_eq!(String::from_utf8(source).unwrap(), diagram);
+}
+
+#[test]
 fn links_degrade_to_colored_text() {
     let result = render("[一个链接](https://example.com)", "moyu", Some(false), Some(false));
     assert!(!result.html.contains("<a "), "链接降级不输出 <a>");

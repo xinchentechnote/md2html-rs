@@ -35,7 +35,7 @@ graph LR
 ```
 ````
 
-转换时自动渲染成图片内嵌（data URI，单文件自包含）：引擎优先本地 `mmdc`（`npm i -D @mermaid-js/mermaid-cli`，支持主题色联动文章配色；查找顺序 `MD2HTML_MMDC` 环境变量 → `./node_modules/.bin` → `PATH`），未装则走 mermaid.ink 在线渲染（网络抖动 / 429 限流自动退避重试）；任一引擎失败会自动换另一个兜底，都失败时才保留主题色代码卡。`--mermaid off` 关闭。
+转换时自动渲染成图片内嵌（data URI，单文件自包含）：`auto` 优先本地 `mmdc`（`npm i -D @mermaid-js/mermaid-cli`；查找顺序 `MD2HTML_MMDC` 环境变量 → `./node_modules/.bin` → `PATH`），基础流程图和 `pie showData` 饼图还可用本地 Graphviz `dot` 离线渲染（`MD2HTML_DOT` 或 `PATH`），最后尝试 mermaid.ink 在线渲染。全部失败时保留主题色代码卡，并在 UI 显示错误原因。`--mermaid off` 关闭。
 
 ### 数学公式
 
@@ -85,7 +85,7 @@ cargo build --release           # 单文件二进制 target/release/md2html
 | `src/math.rs` | KaTeX 公式：`$$` 归一、行内切分、katex crate 渲染 + class 样式内联化 |
 | `src/themes.rs` | 6 套主题 = 纯色板数据，共享默认字体/圆角/间距/代码配色 |
 | `src/preview.rs` | 预览页壳（677px + 复制按钮） |
-| `src/mermaid.rs` | mmdc → mermaid.ink → 代码卡兜底，data URI 内嵌 |
+| `src/mermaid.rs` | mmdc → Graphviz dot（基础流程图/饼图）→ mermaid.ink → 代码卡兜底，data URI 内嵌 |
 | `src/ui/` | 本地编辑器服务（tiny_http）+ 内嵌页面/脚本 |
 | `src/wechat.rs` `src/publish.rs` `src/config.rs` | 草稿箱发布链路 |
 | `src/main.rs` | clap CLI 薄壳 |

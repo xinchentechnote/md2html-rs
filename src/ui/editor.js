@@ -117,7 +117,13 @@
             card.appendChild(img)
             el.replaceWith(card)
           }
-          // res.error：保留代码卡兜底
+          // 渲染失败时保留代码卡，重新预览时会再试；展示原因便于定位环境问题。
+          if (res.error) {
+            var notice = document.createElement('p')
+            notice.textContent = '图表渲染失败：' + res.error
+            notice.style.cssText = 'color:#C0392B;font-size:12px;margin:8px 0'
+            el.appendChild(notice)
+          }
         })
       })
     }, Promise.resolve())
@@ -137,7 +143,10 @@
             return { png: j.png }
           })
         })
-        .catch(function (err) { return { error: err.message } })
+        .catch(function (err) {
+          mermaidCache.delete(key)
+          return { error: err.message }
+        })
       mermaidCache.set(key, entry)
     }
     return mermaidCache.get(key)

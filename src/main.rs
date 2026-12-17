@@ -51,7 +51,7 @@ struct Cli {
     /// 列出可用主题
     #[arg(long)]
     list_themes: bool,
-    /// mermaid 渲染引擎：auto（本地 mmdc → 在线 ink）| ink | mmdc | off
+    /// mermaid 渲染引擎：auto（本地 mmdc → 基础图表 dot → 在线 ink）| ink | mmdc | off
     #[arg(long, default_value = "auto")]
     mermaid: String,
     /// 数学公式渲染：auto（KaTeX 服务端渲染）| off（保持字面输出）
@@ -71,7 +71,7 @@ enum Command {
         /// 默认主题（页面内可随时切换）
         #[arg(short, long)]
         theme: Option<String>,
-        /// mermaid 引擎：auto（mmdc → ink）| ink | mmdc | off
+        /// mermaid 引擎：auto（mmdc → 基础图表 dot → ink）| ink | mmdc | off
         #[arg(long, default_value = "auto")]
         mermaid: String,
         /// 启动后不自动打开浏览器

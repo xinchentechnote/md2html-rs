@@ -1,5 +1,5 @@
 //! mermaid 后处理：把渲染层输出的「代码卡 + data-md2html-mermaid 标记」替换为内嵌 PNG。
-//! 引擎优先级（auto）：本地 mmdc → mermaid.ink 在线服务，任一引擎失败自动换另一个重试；
+//! 引擎优先级（auto）：本地 mmdc → 基础流程图/饼图的 Graphviz dot → mermaid.ink 在线服务；
 //! ink 请求自带指数退避重试，全部失败才保留代码卡兜底。
 //! 图片以 data URI 内嵌，HTML 单文件自包含。
 
@@ -64,7 +64,7 @@ fn image_card(png: &[u8], vars: &Vars) -> String {
     )
 }
 
-/// 单图渲染入口（CLI 后处理与 ui-server 共用）：优先本地 mmdc，失败转 ink，反之亦然
+/// 单图渲染入口（CLI 后处理与 ui-server 共用）。
 pub fn render_mermaid_png(
     code: &str,
     engine: &str,
@@ -85,6 +85,12 @@ pub fn render_mermaid_png(
                 match render_with_mmdc(&mmdc, code, vars, scale) {
                     Ok(png) => return Ok(png),
                     Err(err) => mmdc_err = Some(err),
+                }
+            }
+            // 基础流程图和饼图可由 Graphviz 离线绘制，避免在线服务不可达时 UI 长时间停在代码卡。
+            if let Some(dot) = find_dot() {
+                if let Ok(png) = render_with_dot(&dot, code, vars, scale) {
+                    return Ok(png);
                 }
             }
             render_with_ink(code).map_err(|ink_err| match mmdc_err {
@@ -117,6 +123,150 @@ fn find_mmdc() -> Option<PathBuf> {
             .map(|dir| dir.join(name))
             .find(|candidate| candidate.is_file())
     })
+}
+
+fn find_dot() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("MD2HTML_DOT") {
+        let path = PathBuf::from(p);
+        if path.is_file() { return Some(path); }
+    }
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|dir| dir.join(if cfg!(windows) { "dot.exe" } else { "dot" }))
+            .find(|path| path.is_file())
+    })
+}
+
+/// Mermaid 的常见“节点 --> 节点”流程图子集转为 DOT；不支持的语法交给原 Mermaid 引擎。
+fn flowchart_to_dot(code: &str, vars: Option<&Vars>) -> Result<String, String> {
+    let mut lines = code.lines().filter(|line| !line.trim().is_empty());
+    let header = lines.next().ok_or("空图表")?.trim();
+    let direction = match header {
+        "flowchart TD" | "flowchart TB" | "graph TD" | "graph TB" => "TB",
+        "flowchart LR" | "graph LR" => "LR",
+        "flowchart RL" | "graph RL" => "RL",
+        "flowchart BT" | "graph BT" => "BT",
+        _ => return Err("Graphviz 仅支持基础流程图".into()),
+    };
+    let mut nodes = std::collections::BTreeMap::<String, String>::new();
+    let mut edges = Vec::new();
+    for line in lines {
+        let (from, to) = line.trim().split_once("-->").ok_or("流程图包含不支持的语句")?;
+        let (from_id, from_label) = parse_flowchart_node(from.trim())?;
+        let (to_id, to_label) = parse_flowchart_node(to.trim())?;
+        if let Some(label) = from_label { nodes.insert(from_id.clone(), label); }
+        if let Some(label) = to_label { nodes.insert(to_id.clone(), label); }
+        edges.push((from_id, to_id));
+    }
+    if edges.is_empty() { return Err("流程图没有连线".into()); }
+    let accent = vars.map(|v| v.colors.accent).unwrap_or("#446688");
+    let heading = vars.map(|v| v.colors.heading).unwrap_or("#263238");
+    let fill = vars.map(|v| v.colors.accent_light).unwrap_or("#F2F6FA");
+    let mut dot = format!("digraph G {{ graph [rankdir={direction}, bgcolor=white, pad=0.3, nodesep=0.35, ranksep=0.65]; node [shape=box, style=\"rounded,filled\", fontname=\"sans-serif\", fontsize=16, margin=\"0.22,0.14\", color=\"{accent}\", fontcolor=\"{heading}\", fillcolor=\"{fill}\"]; edge [color=\"{accent}\", penwidth=1.6, arrowsize=0.8];\n");
+    for (id, label) in nodes {
+        dot.push_str(&format!("  {id} [label=\"{}\"];\n", escape_dot(&label)));
+    }
+    for (from, to) in edges {
+        dot.push_str(&format!("  {from} -> {to};\n"));
+    }
+    dot.push('}');
+    Ok(dot)
+}
+
+fn parse_flowchart_node(raw: &str) -> Result<(String, Option<String>), String> {
+    let id_end = raw.find('[').unwrap_or(raw.len());
+    let id = &raw[..id_end];
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err("流程图节点 ID 不受支持".into());
+    }
+    if id_end == raw.len() { return Ok((id.into(), None)); }
+    let label = raw[id_end..]
+        .strip_prefix("[\"")
+        .and_then(|s| s.strip_suffix("\"]"))
+        .ok_or("流程图节点标签格式不受支持")?;
+    Ok((id.into(), Some(label.into())))
+}
+
+fn escape_dot(label: &str) -> String {
+    label.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Mermaid pie 的标题和数值子集转为 Graphviz 的扇区填充与图例。
+fn pie_to_dot(code: &str, vars: Option<&Vars>) -> Result<String, String> {
+    let mut lines = code.lines().map(str::trim).filter(|line| !line.is_empty());
+    let show_data = match lines.next().ok_or("空图表")? {
+        "pie showData" => true,
+        "pie" => false,
+        _ => return Err("不是饼图".into()),
+    };
+    let mut title = String::new();
+    let mut slices: Vec<(String, String, f64)> = Vec::new();
+    for line in lines {
+        if let Some(value) = line.strip_prefix("title ") {
+            if !title.is_empty() || value.trim().is_empty() { return Err("饼图标题格式不受支持".into()); }
+            title = value.trim().to_string();
+            continue;
+        }
+        let after_quote = line.strip_prefix('"').ok_or("饼图条目格式不受支持")?;
+        let (label, rest) = after_quote.split_once('"').ok_or("饼图条目缺少结束引号")?;
+        let raw = rest.trim().strip_prefix(':').ok_or("饼图条目缺少冒号")?.trim();
+        let value: f64 = raw.parse().map_err(|_| "饼图数值无效")?;
+        if label.is_empty() || !value.is_finite() || value <= 0.0 {
+            return Err("饼图名称或数值无效".into());
+        }
+        slices.push((label.to_string(), raw.to_string(), value));
+    }
+    let total: f64 = slices.iter().map(|(_, _, value)| value).sum();
+    if slices.is_empty() || !total.is_finite() { return Err("饼图没有有效条目".into()); }
+
+    let accent = vars.map(|v| v.colors.accent).unwrap_or("#3D71D9");
+    let heading = vars.map(|v| v.colors.heading).unwrap_or("#263238");
+    let palette = [accent, "#46B7A9", "#F3B85C", "#A67CD5", "#E47897", "#73A7CF", "#8BBE76"];
+    let fills = slices.iter().enumerate().map(|(i, (_, _, value))| {
+        format!("{};{:.8}", palette[i % palette.len()], value / total)
+    }).collect::<Vec<_>>().join(":");
+    let mut dot = format!("digraph G {{ graph [rankdir=TB, bgcolor=white, pad=0.3, ranksep=0.2]; node [fontname=\"sans-serif\", fontcolor=\"{heading}\"];\n");
+    if !title.is_empty() {
+        dot.push_str(&format!(" title [shape=plaintext, label=\"{}\", fontsize=18];\n", escape_dot(&title)));
+    }
+    dot.push_str(&format!(" pie [shape=circle, style=wedged, fillcolor=\"{fills}\", width=3, height=3, fixedsize=true, label=\"\", color=white];\n"));
+    dot.push_str(" legend [shape=plain, label=<<TABLE BORDER=\"0\" CELLBORDER=\"0\" CELLPADDING=\"5\">");
+    for (i, (label, raw, value)) in slices.iter().enumerate() {
+        let detail = if show_data { format!("{label}  {raw} ({:.1}%)", value / total * 100.0) }
+            else { format!("{label}  ({:.1}%)", value / total * 100.0) };
+        dot.push_str(&format!("<TR><TD BGCOLOR=\"{}\" WIDTH=\"18\"></TD><TD ALIGN=\"LEFT\">{}</TD></TR>", palette[i % palette.len()], escape_dot_html(&detail)));
+    }
+    dot.push_str("</TABLE>>];\n");
+    if !title.is_empty() { dot.push_str(" title -> pie [style=invis];\n"); }
+    dot.push_str(" pie -> legend [style=invis];\n}");
+    Ok(dot)
+}
+
+fn escape_dot_html(value: &str) -> String {
+    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+fn render_with_dot(dot: &PathBuf, code: &str, vars: Option<&Vars>, scale: u32) -> Result<Vec<u8>, String> {
+    let header = code.lines().next().unwrap_or("").trim();
+    let source = if matches!(header, "pie" | "pie showData") {
+        pie_to_dot(code, vars)?
+    } else {
+        flowchart_to_dot(code, vars)?
+    };
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let input = dir.path().join("in.dot");
+    let output = dir.path().join("out.png");
+    std::fs::write(&input, source).map_err(|e| e.to_string())?;
+    let mut cmd = Command::new(dot);
+    cmd.arg("-Tpng")
+        .arg(format!("-Gdpi={}", 96 * scale))
+        .arg("-o").arg(&output).arg(&input)
+        .stdout(Stdio::piped()).stderr(Stdio::piped());
+    let result = run_with_timeout(&mut cmd, Duration::from_secs(15))?;
+    if !result.status.success() {
+        return Err(String::from_utf8_lossy(&result.stderr).to_string());
+    }
+    std::fs::read(output).map_err(|e| e.to_string())
 }
 
 fn render_with_mmdc(mmdc: &PathBuf, code: &str, vars: Option<&Vars>, scale: u32) -> Result<Vec<u8>, String> {
@@ -162,7 +312,8 @@ fn render_with_mmdc(mmdc: &PathBuf, code: &str, vars: Option<&Vars>, scale: u32)
 
 /// 带超时的子进程执行（超时 kill）。输出量小，先等退出再读管道即可。
 fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<std::process::Output, String> {
-    let mut child = cmd.spawn().map_err(|e| format!("启动 mmdc 失败: {e}"))?;
+    let program = cmd.get_program().to_string_lossy().into_owned();
+    let mut child = cmd.spawn().map_err(|e| format!("启动 {program} 失败: {e}"))?;
     let started = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -171,7 +322,7 @@ fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<std::process
                 if started.elapsed() > timeout {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("mmdc 执行超时（{}s）", timeout.as_secs()));
+                    return Err(format!("{program} 执行超时（{}s）", timeout.as_secs()));
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -249,6 +400,30 @@ fn truncate_chars(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
     use crate::themes::get_theme;
+
+    #[test]
+    fn basic_flowchart_translates_to_dot() {
+        let dot = flowchart_to_dot(
+            "flowchart TD\n    A[\"金融考试计算题\"] --> B[\"金融理论与公式\"]\n    B --> C[\"静态业务数据演算\"]",
+            None,
+        ).unwrap();
+        assert!(dot.contains("rankdir=TB"));
+        assert!(dot.contains("A [label=\"金融考试计算题\"]"));
+        assert!(dot.contains("A -> B"));
+        assert!(flowchart_to_dot("flowchart TD\nA -->|是| B", None).is_err());
+    }
+
+    #[test]
+    fn pie_show_data_translates_to_weighted_wedges() {
+        let code = "pie showData\n    title 歆晨资产管理公司初始管理规模（万元）\n    \"股票策略\" : 10000\n    \"固定收益\" : 20000\n    \"量化策略\" : 5000\n    \"衍生品策略\" : 5000\n    \"多资产策略\" : 10000";
+        let dot = pie_to_dot(code, None).unwrap();
+        assert!(dot.contains("style=wedged"));
+        assert!(dot.contains(";0.20000000"));
+        assert!(dot.contains(";0.40000000"));
+        assert!(dot.contains("股票策略  10000 (20.0%)"));
+        assert!(dot.contains("歆晨资产管理公司初始管理规模（万元）"));
+        assert!(pie_to_dot("pie showData\n\"错误\" : -1", None).is_err());
+    }
 
     #[test]
     fn marker_replacement_and_fallback() {
