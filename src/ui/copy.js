@@ -1,4 +1,5 @@
-// 复制时把公式转为 PNG：公众号编辑器会重写 KaTeX 的定位/表格样式。
+// 复制时把复杂公式转为 PNG：公众号编辑器会重写 KaTeX 的定位/表格样式。
+// 单个字母直接复制为斜体文字，避免为一个字符生成图片。
 // 预览继续使用可缩放的 KaTeX HTML；图片只进入复制内容。
 (function () {
   'use strict'
@@ -47,6 +48,7 @@
   function prepareMath(root) {
     var nodes = Array.prototype.slice.call(root.querySelectorAll('[data-md2html-math]'))
     return Promise.all(nodes.map(function (el) {
+      if (el.hasAttribute('data-md2html-math-letter')) return 'letter'
       return rasterizeMath(el).catch(function () { return null })
     }))
   }
@@ -78,6 +80,14 @@
       clone.querySelectorAll('[data-md2html-block="header"]').forEach(function (node) { node.remove() })
       var copies = clone.querySelectorAll('[data-md2html-math]')
       for (var i = 0; i < originals.length; i++) {
+        var letter = originals[i].getAttribute('data-md2html-math-letter')
+        if (letter !== null) {
+          var span = document.createElement('span')
+          span.textContent = letter
+          span.style.cssText = "font-family:'Times New Roman',Georgia,'Songti SC',serif;font-style:italic"
+          copies[i].replaceWith(span)
+          continue
+        }
         if (!images[i]) continue
         var img = document.createElement('img')
         img.src = images[i]
@@ -93,6 +103,7 @@
       // 标记只用于预览/复制，不传入公众号正文。
       clone.querySelectorAll('[data-md2html-math]').forEach(function (node) {
         node.removeAttribute('data-md2html-math')
+        node.removeAttribute('data-md2html-math-letter')
       })
       if (navigator.clipboard && window.ClipboardItem) {
         var html = clone.innerHTML

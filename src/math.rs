@@ -225,7 +225,11 @@ pub fn render_math(latex: &str, display: bool) -> Option<String> {
         .build()
         .expect("katex Opts 是静态完整的，build 不会失败");
     let raw = katex::render_with_opts(latex, &opts).ok()?;
-    Some(inline_styles(&raw).replacen("<span", "<span data-md2html-math=\"1\"", 1))
+    let marker = match latex.trim().chars().collect::<Vec<_>>().as_slice() {
+        [letter] if letter.is_alphabetic() => format!("<span data-md2html-math=\"1\" data-md2html-math-letter=\"{letter}\""),
+        _ => "<span data-md2html-math=\"1\"".to_string(),
+    };
+    Some(inline_styles(&raw).replacen("<span", &marker, 1))
 }
 
 const SERIF: &str = "'Times New Roman',Georgia,'Songti SC',serif";
@@ -952,6 +956,14 @@ mod tests {
             html.contains("font-style:italic"),
             "数学变量应有衬线斜体: {html}"
         );
+    }
+
+    #[test]
+    fn single_letter_is_marked_for_plain_text_copy() {
+        let html = render_math("x", false).expect("单字母公式应渲染成功");
+        assert!(html.starts_with("<span data-md2html-math=\"1\" data-md2html-math-letter=\"x\""));
+        let complex = render_math("x_1", false).expect("下标公式应渲染成功");
+        assert!(!complex.contains("data-md2html-math-letter"));
     }
 
     #[test]
