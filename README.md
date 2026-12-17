@@ -45,7 +45,7 @@ graph LR
 $$ Q_{net}=110{,}000+10{,}000-5{,}000=115{,}000\text{ 股} $$
 ```
 
-服务端 KaTeX 渲染（katex crate 内嵌 QuickJS，离线可用、无浏览器无子进程），预览输出把布局样式全部转成内联 style；点击「复制到公众号」时，浏览器将公式绘制成 PNG 放进富文本，避免公众号改写复杂公式布局。公式字体走系统衬线栈，`\text{}` 中文随文章字体；短公式保持可见溢出以兼容 Safari 的上下标定位，长公式与矩阵才启用横向滚动。`--math off` 关闭（公式保持字面输出）。
+服务端 KaTeX 渲染（QuickJS 后端；Windows MSVC 使用 Duktape，离线可用），预览输出把布局样式全部转成内联 style；点击「复制到公众号」时，浏览器将公式绘制成 PNG 放进富文本，避免公众号改写复杂公式布局。公式字体走系统衬线栈，`\text{}` 中文随文章字体；短公式保持可见溢出以兼容 Safari 的上下标定位，长公式与矩阵才启用横向滚动。`--math off` 关闭（公式保持字面输出）。
 
 已知限制：`\Large` 之外的特殊字体（花体/哥特体）与大号定界符因无 KaTeX webfont 会用系统字体近似；`\overrightarrow`、`\overbrace` 等依赖 SVG/伪元素的构造在公众号里可能不显示（预览正常）；行内 `$...$` 里的 `\\` 换行会被 markdown 转义，矩阵类多行公式请用块级 `$$` 或 ` ```math ` 写法。
 
@@ -94,5 +94,5 @@ cargo build --release           # 单文件二进制 target/release/md2html
 
 - **markdown-rs**：wooorm 的 micromark/remark 规范的 Rust 实现，产出标准 mdast；
 - **syntect**（regex-fancy 纯 Rust 正则）替代 lowlight/highlight.js：按主题色板动态构建高亮主题，逐行 span 输出，行结构在公众号不丢；
-- **katex**：xu-cheng/katex-rs，KaTeX JS（含 mhchem）内嵌跑在 QuickJS 里，纯 Rust 编译离线渲染；布局 CSS 按 katex.css 0.16 扁平化为内联 style；
+- **katex**：xu-cheng/katex-rs，KaTeX JS（含 mhchem）离线渲染；QuickJS 用于 Unix/Windows GNU，Duktape 用于 Windows MSVC；布局 CSS 按 katex.css 0.16 扁平化为内联 style；
 - 高亮配色为 VSCode Dark+ 风格（深色代码卡）。
